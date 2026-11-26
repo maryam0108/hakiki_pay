@@ -37,7 +37,8 @@ void backgroundSmsHandler(SmsMessage message) async {
     final client = Supabase.instance.client;
     if (client.auth.currentSession == null) return;
 
-    await client.rpc('record_and_match_selcom_sms', params: {
+    // 1. Capture the JSON response returned by the upgraded SQL RPC
+    final result = await client.rpc('record_and_match_selcom_sms', params: {
       '_reference': parsed.reference,
       '_selcom_ref': parsed.selcomRef,
       '_amount': parsed.amount,
@@ -49,10 +50,17 @@ void backgroundSmsHandler(SmsMessage message) async {
       '_tx_timestamp': parsed.transactionTime,
     });
 
-    final synced = prefs.getStringList('synced_refs') ?? [];
-    if (!synced.contains(parsed.reference)) {
-      synced.add(parsed.reference);
-      await prefs.setStringList('synced_refs', synced);
+    // 2. Only cache the TransID as synced if it wasn't a retryable auth/config failure
+    final isRetryableError = result is Map &&
+        (result['error_code'] == 'UNAUTHENTICATED' ||
+            result['error_code'] == 'MERCHANT_NOT_CONFIGURED');
+
+    if (!isRetryableError) {
+      final synced = prefs.getStringList('synced_refs') ?? [];
+      if (!synced.contains(parsed.reference)) {
+        synced.add(parsed.reference);
+        await prefs.setStringList('synced_refs', synced);
+      }
     }
   } catch (_) {}
 }

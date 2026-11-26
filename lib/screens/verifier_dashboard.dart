@@ -172,7 +172,14 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
     }
 
     final parsed = SelcomPaymentSms.tryParse(sender, body);
-    if (parsed == null) return;
+    if (parsed == null) {
+      if (source == 'MANUAL') {
+        _addLog(
+          '⚠️ Could not parse SMS: Ensure it starts with "Selcom Pay" (with TZS amount & TransID) or matches the single-line Selcom Pesa format.',
+        );
+      }
+      return;
+    }
 
     if (!parsed.matchesMerchant(
       configuredLipaNamba: _configuredLipa,
@@ -180,7 +187,8 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
     )) {
       if (source == 'MANUAL') {
         _addLog(
-          '⚠️ Ignored SMS: Merchant# ${parsed.merchantNumber ?? "?"} does not match your configured Lipa Namba ($_configuredLipa).',
+          '⚠️ Ignored SMS: Merchant# "${parsed.merchantNumber ?? "?"}" vs "$_configuredLipa" | '
+          'Recipient "${parsed.recipientName ?? "?"}" vs "$_configuredRecipient".',
         );
       }
       return;
@@ -194,7 +202,7 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
     }
 
     try {
-      final matchedTxId = await Supabase.instance.client.rpc(
+      final result = await Supabase.instance.client.rpc(
         'record_and_match_selcom_sms',
         params: {
           '_reference': parsed.reference,
@@ -209,17 +217,48 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
         },
       );
 
-      if (!syncedRefs.contains(parsed.reference)) {
+      final isConfigError = result is Map &&
+          (result['error_code'] == 'MERCHANT_NOT_CONFIGURED' ||
+              result['error_code'] == 'UNAUTHENTICATED');
+
+      if (!isConfigError && !syncedRefs.contains(parsed.reference)) {
         syncedRefs.add(parsed.reference);
         await prefs.setStringList('synced_refs', syncedRefs);
       }
 
-      if (matchedTxId != null) {
+      if (result is Map) {
+        final outcome = result['outcome']?.toString() ?? '';
+        final errorCode = result['error_code']?.toString();
+        final message = result['message']?.toString() ?? '';
+        final hint = result['hint']?.toString();
+        final fixSuffix = (hint != null && hint.isNotEmpty) ? '\n   → Fix: $hint' : '';
+
+        if (outcome == 'verified') {
+          _addLog(
+            '🎉 [$source] VERIFIED & UNLOCKED! TZS ${parsed.amount} • ${parsed.senderName} (${parsed.rawPhone}) • TransID: ${parsed.reference}',
+          );
+        } else if (outcome == 'failed') {
+          _addLog(
+            '❌ [$source] FAILED (${errorCode ?? 'MISMATCH'}): $message$fixSuffix',
+          );
+        } else if (outcome == 'duplicate') {
+          if (source == 'MANUAL') {
+            _addLog('🔁 [$source] DUPLICATE: $message$fixSuffix');
+          }
+        } else {
+          _addLog(
+            '📥 [$source] Synced TZS ${parsed.amount} • ${parsed.senderName} (${parsed.rawPhone}) • TransID: ${parsed.reference}'
+            '${message.isNotEmpty ? '\n   ℹ️ $message' : ''}$fixSuffix',
+          );
+        }
+      } else if (result != null) {
         _addLog(
-            '🎉 [$source] VERIFIED & UNLOCKED! TZS ${parsed.amount} • ${parsed.senderName} (${parsed.rawPhone}) • TransID: ${parsed.reference}');
+          '🎉 [$source] VERIFIED & UNLOCKED! TZS ${parsed.amount} • ${parsed.senderName} (${parsed.rawPhone}) • TransID: ${parsed.reference}',
+        );
       } else {
         _addLog(
-            '📥 [$source] Synced TZS ${parsed.amount} • ${parsed.senderName} (${parsed.rawPhone}) • TransID: ${parsed.reference}');
+          '📥 [$source] Synced TZS ${parsed.amount} • ${parsed.senderName} (${parsed.rawPhone}) • TransID: ${parsed.reference}',
+        );
       }
     } catch (e) {
       _addLog('❌ Sync error (${parsed.reference}): $e');

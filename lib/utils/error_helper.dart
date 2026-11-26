@@ -18,17 +18,31 @@ class ErrorHelper {
       return 'Please verify your email address before signing in.';
     }
 
-    // Subscription & API Key errors
-    if (errStr.contains('subscription expired') || errStr.contains('subscription is inactive')) {
+    // Subscription, Config & API Key errors
+    if (errStr.contains('subscription_inactive') ||
+        errStr.contains('subscription expired') ||
+        errStr.contains('subscription is inactive')) {
       return 'Your HakikiPay subscription has expired or is inactive. Please renew to continue.';
     }
-    if (errStr.contains('invalid hakikipay api key')) {
-      return 'Invalid API Key. Please check your merchant settings.';
+    if (errStr.contains('invalid_api_key') || errStr.contains('invalid hakikipay api key')) {
+      return 'Invalid API Key. Copy your exact hk_live_... key from Merchant Configuration.';
     }
-    if (errStr.contains('please configure your lipa namba')) {
+    if (errStr.contains('merchant_not_configured') ||
+        errStr.contains('please configure your lipa namba')) {
       return 'Please set up your Lipa Namba and Recipient Name in settings first.';
     }
 
+    // Payment Verification failure codes
+    if (errStr.contains('amount_mismatch')) {
+      return 'Amount mismatch: the received Selcom SMS amount did not match the checkout amount.';
+    }
+    if (errStr.contains('payer_mismatch')) {
+      return 'Payer mismatch: the sender phone or name in the SMS did not match the checkout payer identifier.';
+    }
+    if (errStr.contains('verification_timeout')) {
+      return 'Verification timed out after 15 minutes with no matching Selcom SMS received.';
+    }
+    
     // Network & Connection errors
     if (errStr.contains('socketexception') || errStr.contains('network is unreachable') || errStr.contains('connection refused')) {
       return 'Network connection error. Please check your internet connection.';

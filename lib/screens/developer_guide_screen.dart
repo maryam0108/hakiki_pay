@@ -60,7 +60,7 @@ Payer SAMPLE CUSTOMER (0700***3456)
     final url = '$_rpcBaseUrl/start_payment_verification';
     switch (_selectedLang) {
       case 'JavaScript':
-        return '''// You can rename this function to fit your app (e.g. initiateOrderPayment)
+        return '''// Rename this function freely to fit your app (e.g. initiateOrderPayment)
 async function startPaymentVerification(amount, payerIdentifier, orderId) {
   const res = await fetch("$url", {
     method: "POST",
@@ -71,21 +71,30 @@ async function startPaymentVerification(amount, payerIdentifier, orderId) {
     body: JSON.stringify({
       _api_key: "$_merchantApiKey",
       _source_type: "order",
-      _amount: amount,                 // e.g. 1000 (TZS integer)
-      _payer_identifier: payerIdentifier, // e.g. "0700123456"
-      _external_user_id: orderId,      // Optional: your order/user ID
+      _amount: amount,                    // Whole-number TZS integer, e.g. 1000
+      _payer_identifier: payerIdentifier, // Phone, 2+ word bank name, or TransID
+      _external_user_id: orderId,         // Optional: your order/user ID
       _external_user_email: "customer@example.com" // Optional
     })
   });
 
   return await res.json();
-  // Returns: { "id": "transaction-uuid", "status": "pending" | "verified" }
+  // Returns:
+  // {
+  //   "id": "transaction-uuid" | null,
+  //   "status": "pending" | "verified" | "failed",
+  //   "payment_reference": "selcom-trans-id" | null,
+  //   "verified_at": "ISO-timestamp" | null,
+  //   "error_code": "<ERROR_CODE>" | null, // Populated only when status === "failed"
+  //   "message": "Human-readable status or failure reason",
+  //   "hint": "How to fix the issue" | null
+  // }
 }''';
 
       case 'Python':
         return '''import requests
 
-# You can rename this function to fit your app (e.g. initiate_order_payment)
+# Rename this function freely to fit your app (e.g. initiate_order_payment)
 def start_payment_verification(amount, payer_identifier, order_id=None):
     res = requests.post(
         "$url",
@@ -96,17 +105,26 @@ def start_payment_verification(amount, payer_identifier, order_id=None):
         json={
             "_api_key": "$_merchantApiKey",
             "_source_type": "order",
-            "_amount": amount,  # e.g. 1000 (TZS integer)
-            "_payer_identifier": payer_identifier,  # e.g. "0700123456"
-            "_external_user_id": order_id,  # Optional
-            "_external_user_email": "customer@example.com",  # Optional
+            "_amount": amount,                    # Whole-number TZS integer, e.g. 1000
+            "_payer_identifier": payer_identifier, # Phone, bank name, or TransID
+            "_external_user_id": order_id,         # Optional
+            "_external_user_email": "customer@example.com", # Optional
         },
     )
     return res.json()
-    # Returns: {"id": "transaction-uuid", "status": "pending" | "verified"}''';
+    # Returns:
+    # {
+    #   "id": "transaction-uuid" | None,
+    #   "status": "pending" | "verified" | "failed",
+    #   "payment_reference": "selcom-trans-id" | None,
+    #   "verified_at": "ISO-timestamp" | None,
+    #   "error_code": "<ERROR_CODE>" | None,
+    #   "message": "Human-readable status or failure reason",
+    #   "hint": "How to fix the issue" | None
+    # }''';
 
       case 'PHP':
-        return '''// You can rename this function to fit your app (e.g. initiateOrderPayment)
+        return '''// Rename this function freely to fit your app (e.g. initiateOrderPayment)
 function startPaymentVerification(\$amount, \$payerIdentifier, \$orderId = null) {
     \$ch = curl_init("$url");
     curl_setopt_array(\$ch, [
@@ -119,14 +137,23 @@ function startPaymentVerification(\$amount, \$payerIdentifier, \$orderId = null)
         CURLOPT_POSTFIELDS => json_encode([
             "_api_key" => "$_merchantApiKey",
             "_source_type" => "order",
-            "_amount" => \$amount,                 // e.g. 1000
+            "_amount" => \$amount,                 // Whole-number TZS integer
             "_payer_identifier" => \$payerIdentifier, // e.g. "0700123456"
             "_external_user_id" => \$orderId,      // Optional
             "_external_user_email" => "customer@example.com" // Optional
         ])
     ]);
     return json_decode(curl_exec(\$ch), true);
-    // Returns: ["id" => "transaction-uuid", "status" => "pending" | "verified"]
+    // Returns:
+    // [
+    //   "id" => "transaction-uuid" | null,
+    //   "status" => "pending" | "verified" | "failed",
+    //   "payment_reference" => "selcom-trans-id" | null,
+    //   "verified_at" => "ISO-timestamp" | null,
+    //   "error_code" => "<ERROR_CODE>" | null,
+    //   "message" => "Human-readable status or failure reason",
+    //   "hint" => "How to fix the issue" | null
+    // ]
 }''';
 
       case 'cURL':
@@ -149,7 +176,7 @@ function startPaymentVerification(\$amount, \$payerIdentifier, \$orderId = null)
     final url = '$_rpcBaseUrl/get_payment_status';
     switch (_selectedLang) {
       case 'JavaScript':
-        return '''// Poll this every 3-5 seconds until status === "verified"
+        return '''// Poll every 3-5 seconds until status is "verified" OR "failed"
 async function getPaymentStatus(transactionId) {
   const res = await fetch("$url", {
     method: "POST",
@@ -164,13 +191,23 @@ async function getPaymentStatus(transactionId) {
   });
 
   return await res.json();
-  // Returns: { "id": "...", "status": "pending" | "verified", "payment_reference": "..." }
+  // Returns:
+  // {
+  //   "id": "transaction-uuid",
+  //   "status": "pending" | "verified" | "failed",
+  //   "payment_reference": "selcom-trans-id" | null, // Set when verified
+  //   "verified_at": "ISO-timestamp" | null,         // Set when verified
+  //   "failed_at": "ISO-timestamp" | null,           // Set when failed
+  //   "error_code": "<ERROR_CODE>" | null,           // Set when failed (see Error Codes below)
+  //   "message": "Human-readable status or failure reason",
+  //   "hint": "How to fix the issue" | null          // Set when failed
+  // }
 }''';
 
       case 'Python':
         return '''import requests
 
-# Poll this every 3-5 seconds until status == "verified"
+# Poll every 3-5 seconds until status is "verified" OR "failed"
 def get_payment_status(transaction_id):
     res = requests.post(
         "$url",
@@ -184,10 +221,20 @@ def get_payment_status(transaction_id):
         },
     )
     return res.json()
-    # Returns: {"id": "...", "status": "pending" | "verified", "payment_reference": "..."}''';
+    # Returns:
+    # {
+    #   "id": "transaction-uuid",
+    #   "status": "pending" | "verified" | "failed",
+    #   "payment_reference": "selcom-trans-id" | None, # Set when verified
+    #   "verified_at": "ISO-timestamp" | None,
+    #   "failed_at": "ISO-timestamp" | None,
+    #   "error_code": "<ERROR_CODE>" | None,           # Set when failed (see Error Codes below)
+    #   "message": "Human-readable status or failure reason",
+    #   "hint": "How to fix the issue" | None
+    # }''';
 
       case 'PHP':
-        return '''// Poll this every 3-5 seconds until status === "verified"
+        return '''// Poll every 3-5 seconds until status is "verified" OR "failed"
 function getPaymentStatus(\$transactionId) {
     \$ch = curl_init("$url");
     curl_setopt_array(\$ch, [
@@ -203,7 +250,17 @@ function getPaymentStatus(\$transactionId) {
         ])
     ]);
     return json_decode(curl_exec(\$ch), true);
-    // Returns: ["id" => "...", "status" => "pending" | "verified", "payment_reference" => "..."]
+    // Returns:
+    // [
+    //   "id" => "transaction-uuid",
+    //   "status" => "pending" | "verified" | "failed",
+    //   "payment_reference" => "selcom-trans-id" | null, // Set when verified
+    //   "verified_at" => "ISO-timestamp" | null,
+    //   "failed_at" => "ISO-timestamp" | null,
+    //   "error_code" => "<ERROR_CODE>" | null,           // Set when failed (see Error Codes below)
+    //   "message" => "Human-readable status or failure reason",
+    //   "hint" => "How to fix the issue" | null
+    // ]
 }''';
 
       case 'cURL':
@@ -224,9 +281,9 @@ function getPaymentStatus(\$transactionId) {
 HOW IT WORKS
 1. Your app displays your Selcom Lipa Namba (#$_lipaNamba - $_recipientName) and the order total.
 2. Customer pays via M-Pesa, Mixx by Yas, Airtel Money, or Bank, then enters their phone number, bank name, or receipt ref in your app.
-3. Your backend calls POST /start_payment_verification. HakikiPay returns a transaction "id" and "status".
-4. Your Android phone running HakikiPay reads the incoming Selcom SMS and marks the transaction "verified".
-5. Your backend polls POST /get_payment_status every 3-5 seconds and unlocks the order once status is "verified".
+3. Your backend calls POST /start_payment_verification. HakikiPay returns a transaction "id" and "status" ("pending", "verified", or "failed").
+4. Your Android phone running HakikiPay reads the incoming Selcom SMS and marks the transaction "verified" (or "failed" with an exact error_code, message, and hint if details do not match).
+5. Your backend polls POST /get_payment_status every 3-5 seconds and stops once status is "verified" or "failed".
 
 YOUR CREDENTIALS
 1. Base URL (Where you send requests):
@@ -261,6 +318,31 @@ Body:
   "_api_key": "$_merchantApiKey",
   "_transaction_id": "<id_from_endpoint_1>"
 }
+
+STANDARD RESPONSE FORMAT (Both Endpoints)
+{
+  "id": "<transaction-uuid-or-null>",
+  "status": "pending" | "verified" | "failed",
+  "payment_reference": "<selcom-trans-id-or-null>",
+  "verified_at": "<timestamp-or-null>",
+  "failed_at": "<timestamp-or-null>",
+  "error_code": "<ERROR_CODE-or-null>",
+  "message": "<human-readable-status-or-failure-reason>",
+  "hint": "<actionable-fix-instruction-or-null>"
+}
+
+STATUSES & FAILURE CODES
+- pending  : Waiting for matching Selcom SMS (keep polling).
+- verified : Payment matched! Unlock the order and save payment_reference.
+- failed   : Stop polling and inspect error_code, message, and hint:
+    * INVALID_API_KEY         : _api_key does not match your Merchant Secret Key.
+    * SUBSCRIPTION_INACTIVE   : Merchant subscription expired or suspended.
+    * INVALID_AMOUNT          : _amount must be a positive whole-number TZS integer.
+    * INVALID_PAYER_IDENTIFIER: _payer_identifier is missing or too short.
+    * TRANSACTION_NOT_FOUND   : _transaction_id does not belong to your _api_key.
+    * AMOUNT_MISMATCH         : SMS payer matched, but SMS TZS amount differed from _amount.
+    * PAYER_MISMATCH          : SMS amount matched, but sender phone/name differed from _payer_identifier.
+    * VERIFICATION_TIMEOUT    : No matching Selcom SMS received within 15 minutes.
 
 MANUAL TEST SMS (Paste inside HakikiPay App Dashboard)
 $_sampleTestSms
@@ -436,7 +518,7 @@ $_sampleTestSms
     );
   }
 
-  Widget _paramItem(String name, String type, String desc) {
+  Widget _paramItem(String name, String type, String desc, {Color? nameColor}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Row(
@@ -444,11 +526,11 @@ $_sampleTestSms
         children: [
           Text(
             name,
-            style: const TextStyle(
+            style: TextStyle(
               fontFamily: 'monospace',
               fontSize: 12,
               fontWeight: FontWeight.w700,
-              color: AppTheme.emerald,
+              color: nameColor ?? AppTheme.emerald,
             ),
           ),
           const SizedBox(width: 6),
@@ -581,8 +663,8 @@ $_sampleTestSms
                   ),
                   _stepRow(
                     '4',
-                    'Your app unlocks the order automatically',
-                    'Your backend checks the status every few seconds. As soon as HakikiPay responds with "verified", your app completes the checkout.',
+                    'Your app receives Verified or Failed automatically',
+                    'Your backend polls status every few seconds. It unlocks the order on "verified", or displays the exact error reason on "failed".',
                   ),
                   const Divider(height: 22, color: AppTheme.border),
                   const Text(
@@ -592,7 +674,7 @@ $_sampleTestSms
                   const SizedBox(height: 6),
                   _bulletPoint('3 connection credentials (Base URL, Gateway Header, Merchant Secret Key).'),
                   _bulletPoint('2 simple API endpoints: one to start verification, one to check status.'),
-                  _bulletPoint('A real-time status response ("pending" or "verified") plus the Selcom receipt reference.'),
+                  _bulletPoint('3 clear statuses ("pending", "verified", or "failed") with exact error codes, human-readable reasons, and fix hints whenever a check fails.'),
                   const SizedBox(height: 10),
                   const Text(
                     'What your app must send to HakikiPay:',
@@ -609,7 +691,7 @@ $_sampleTestSms
           ),
 
           // ===================================================================
-          // STEP 1: CONNECTION CREDENTIALS EXPLAINED
+          // STEP 1: CONNECTION CREDENTIALS
           // ===================================================================
           _sectionHeader('STEP 1', 'Your 3 Connection Credentials'),
           Card(
@@ -691,7 +773,7 @@ $_sampleTestSms
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'Call this from your backend the moment the customer clicks "I Have Paid". The function name in your own code can be anything you prefer (e.g., startPaymentVerification, initiateOrderPayment, or createPaymentIntent).',
+                    'Call this from your backend the moment the customer clicks "I Have Paid". Name the function in your own code however you prefer (e.g., startPaymentVerification, initiateOrderPayment, or createPaymentIntent).',
                     style: TextStyle(fontSize: 12, color: AppTheme.mutedFg, height: 1.4),
                   ),
                   const SizedBox(height: 12),
@@ -715,7 +797,7 @@ $_sampleTestSms
             ),
           ),
 
-          _sectionHeader('STEP 3', 'Check Payment Status (Until Verified)'),
+          _sectionHeader('STEP 3', 'Check Payment Status (Until Verified or Failed)'),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -723,7 +805,7 @@ $_sampleTestSms
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'If Step 2 returns {"status": "pending"}, save the returned "id" and call this endpoint every 3–5 seconds until "status" changes to "verified":',
+                    'If Step 2 returns {"status": "pending"}, save the returned "id" and poll this endpoint every 3–5 seconds until status changes to "verified" OR "failed":',
                     style: TextStyle(fontSize: 12, color: AppTheme.mutedFg, height: 1.4),
                   ),
                   _codeBlock(
@@ -741,7 +823,44 @@ $_sampleTestSms
           ),
 
           // ===================================================================
-          // STEP 4: MANUAL TESTING (ZERO COST)
+          // STATUSES & DESCRIPTIVE ERROR HANDLING
+          // ===================================================================
+          _sectionHeader('STATUSES', 'Handling Pending, Verified & Failed Responses'),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Always stop polling once status is "verified" or "failed". Every failed response includes error_code, message (what went wrong), and hint (how to fix it):',
+                    style: TextStyle(fontSize: 12, color: AppTheme.mutedFg, height: 1.4),
+                  ),
+                  const SizedBox(height: 12),
+                  _paramItem('pending', 'keep polling', 'Waiting for the matching Selcom SMS to arrive on your phone.', nameColor: Colors.amber),
+                  _paramItem('verified', 'unlock order', 'Lipa Namba, exact amount, and payer matched. Save payment_reference.', nameColor: AppTheme.emerald),
+                  _paramItem('failed', 'stop & inspect', 'Verification failed. Read error_code, message, and hint.', nameColor: Colors.redAccent),
+                  const Divider(height: 20, color: AppTheme.border),
+                  const Text(
+                    'Error Codes & How to Fix Them:',
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                  _paramItem('INVALID_API_KEY', 'auth', '_api_key does not match your Merchant Secret Key in Configuration.', nameColor: Colors.redAccent),
+                  _paramItem('SUBSCRIPTION_INACTIVE', 'billing', 'Merchant trial or subscription has expired or been suspended.', nameColor: Colors.redAccent),
+                  _paramItem('INVALID_AMOUNT', 'input', '_amount must be a positive whole-number TZS integer (e.g. 60000).', nameColor: Colors.redAccent),
+                  _paramItem('INVALID_PAYER_IDENTIFIER', 'input', '_payer_identifier was empty or shorter than 3 characters.', nameColor: Colors.redAccent),
+                  _paramItem('TRANSACTION_NOT_FOUND', 'lookup', '_transaction_id does not exist for your _api_key.', nameColor: Colors.redAccent),
+                  _paramItem('AMOUNT_MISMATCH', 'sms mismatch', 'Payer matched, but the SMS TZS amount differed from _amount.', nameColor: Colors.redAccent),
+                  _paramItem('PAYER_MISMATCH', 'sms mismatch', 'Amount matched, but SMS phone/name differed from _payer_identifier.', nameColor: Colors.redAccent),
+                  _paramItem('VERIFICATION_TIMEOUT', 'expired', 'No matching Selcom SMS arrived within 15 minutes.', nameColor: Colors.redAccent),
+                ],
+              ),
+            ),
+          ),
+
+          // ===================================================================
+          // STEP 4: MANUAL TESTING
           // ===================================================================
           _sectionHeader('STEP 4', 'How to Test Manually (No Real Money)'),
           Card(
@@ -763,7 +882,7 @@ $_sampleTestSms
                   _stepRow(
                     '2',
                     'Copy your personalized sample SMS below',
-                    'This fake SMS uses your real Lipa Namba (#$_lipaNamba) and Registered Name ($_recipientName), with a sample customer number (0700***3456) paying TZS 1,000.',
+                    'This sample sms uses your real Lipa Namba (#$_lipaNamba) and Registered Name ($_recipientName), with a sample customer phone number (0700***3456) paying TZS 1,000. On repeat tests, change the last digits of TransID.',
                   ),
                   _stepRow(
                     '3',
@@ -772,8 +891,8 @@ $_sampleTestSms
                   ),
                   _stepRow(
                     '4',
-                    'Confirm automatic unlock',
-                    'The Dashboard log will show "VERIFIED & UNLOCKED!", and calling /get_payment_status with your transaction "id" will now return "verified".',
+                    'Confirm verified (or inspect failure reason)',
+                    'The Dashboard log will show "VERIFIED & UNLOCKED!" (or an exact FAILED diagnostic if amount/payer differed), and /get_payment_status will return the matching status.',
                   ),
                   _codeBlock('Sample Test SMS (For Lipa #$_lipaNamba)', _sampleTestSms),
                 ],
@@ -782,7 +901,7 @@ $_sampleTestSms
           ),
 
           // ===================================================================
-          // STEP 5: REAL-TIME LIVE TESTING & GO-LIVE
+          // STEP 5: GO LIVE (ANDROID 13–16 & SAMSUNG AUTO BLOCKER)
           // ===================================================================
           _sectionHeader('STEP 5', 'Go Live: Real-Time SMS Verification'),
           Card(
@@ -798,16 +917,21 @@ $_sampleTestSms
                   const SizedBox(height: 12),
                   _stepRow(
                     '1',
-                    'Enable SMS Permissions (Android 13–15)',
-                    'If SMS permission is blocked, open Phone Settings → Apps → HakikiPay → tap the 3 dots (top right) → Allow restricted settings, then turn on SMS permission.',
+                    'Unlock Restricted SMS Permissions (Android 13–16)',
+                    'If SMS permission is greyed out, long-press HakikiPay → App info → tap the 3-dot menu (top right) or scroll to the bottom → tap "Allow restricted settings", confirm your PIN, then open Permissions → SMS → Allow.',
                   ),
                   _stepRow(
                     '2',
-                    'Set Battery Usage to Unrestricted',
-                    'Open Phone Settings → Apps → HakikiPay → Battery → select "Unrestricted" so the phone listens for incoming Selcom SMS messages even when the screen is off.',
+                    'Check Android 16 Advanced Protection / Samsung Auto Blocker',
+                    'If installing updates is blocked on Android 16 or Samsung One UI, temporarily turn off Security & privacy → Advanced Protection (or Auto Blocker on Samsung), install the update, then turn protection right back on.',
                   ),
                   _stepRow(
                     '3',
+                    'Set Battery Usage to Unrestricted',
+                    'Open Phone Settings → Apps → HakikiPay → Battery → select "Unrestricted" so the phone listens for incoming Selcom SMS messages even when the screen is locked.',
+                  ),
+                  _stepRow(
+                    '4',
                     'Run one small live transaction',
                     'Trigger a real checkout in your app for TZS 100–200, send that exact amount to Lipa Namba #$_lipaNamba from your mobile money wallet, and watch HakikiPay verify and unlock it automatically within seconds.',
                   ),

@@ -4,7 +4,9 @@ import '../config/app_theme.dart';
 import '../widgets/verification_logs_section.dart';
 
 class SuperAdminScreen extends StatefulWidget {
-  const SuperAdminScreen({super.key});
+  final bool embedded;
+
+  const SuperAdminScreen({super.key, this.embedded = false});
 
   @override
   State<SuperAdminScreen> createState() => _SuperAdminScreenState();
@@ -14,7 +16,7 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
   bool _loading = true;
   String? _error;
   Map<String, dynamic>? _overview;
-  int _logRefreshTick = 0;
+  String _merchantSearch = '';
 
   @override
   void initState() {
@@ -37,11 +39,6 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
-  }
-
-  void _refreshAll() {
-    _loadOverview();
-    setState(() => _logRefreshTick++);
   }
 
   Future<void> _updateMerchantSub(
@@ -73,6 +70,23 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
         );
       }
     }
+  }
+
+  void _openMerchantLogs({
+    String? merchantId,
+    required String title,
+    String? subtitle,
+  }) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => MerchantLogsDetailScreen(
+          merchantId: merchantId,
+          title: title,
+          subtitle: subtitle,
+        ),
+      ),
+    );
   }
 
   Widget _buildKpi(String label, String value) {
@@ -251,8 +265,218 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
     );
   }
 
+  Widget _buildMerchantLogsDirectoryTab() {
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(_error!, style: const TextStyle(color: Colors.redAccent)),
+        ),
+      );
+    }
+
+    final currentUid = Supabase.instance.client.auth.currentUser?.id;
+    final allMerchants = ((_overview?['merchants'] as List?) ?? [])
+        .map((raw) => Map<String, dynamic>.from(raw as Map))
+        .toList();
+
+    final query = _merchantSearch.trim().toLowerCase();
+    final filtered = query.isEmpty
+        ? allMerchants
+        : allMerchants.where((m) {
+            final biz = (m['business_name'] ?? '').toString().toLowerCase();
+            final recip = (m['recipient_name'] ?? '').toString().toLowerCase();
+            final lipa = (m['lipa_namba'] ?? '').toString().toLowerCase();
+            return biz.contains(query) || recip.contains(query) || lipa.contains(query);
+          }).toList();
+
+    return RefreshIndicator(
+      onRefresh: _loadOverview,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          TextField(
+            onChanged: (v) => setState(() => _merchantSearch = v),
+            decoration: const InputDecoration(
+              hintText: 'Search by business, merchant name, or Lipa #...',
+              prefixIcon: Icon(Icons.search_rounded, size: 20),
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 12),
+          // Combined All-Merchants Feed shortcut
+          Card(
+            child: ListTile(
+              leading: Container(
+                height: 38,
+                width: 38,
+                decoration: BoxDecoration(
+                  color: AppTheme.emerald.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.layers_rounded, color: AppTheme.emerald, size: 20),
+              ),
+              title: const Text(
+                'All Merchants (Combined Feed)',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+              ),
+              subtitle: Text(
+                'View verification logs across all ${allMerchants.length} merchants',
+                style: const TextStyle(fontSize: 12, color: AppTheme.mutedFg),
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded, color: AppTheme.mutedFg),
+              onTap: () => _openMerchantLogs(
+                merchantId: null,
+                title: 'All Merchant Logs',
+                subtitle: 'Combined platform feed',
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          const Text(
+            'SELECT A MERCHANT TO VIEW LOGS',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 1.1,
+              color: AppTheme.mutedFg,
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (filtered.isEmpty)
+            const Card(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(
+                  child: Text(
+                    'No matching merchants found.',
+                    style: TextStyle(color: AppTheme.mutedFg, fontSize: 13),
+                  ),
+                ),
+              ),
+            ),
+          ...filtered.map((m) {
+            final uid = m['user_id']?.toString() ?? '';
+            final isMe = uid == currentUid;
+            final business = (m['business_name'] ?? 'My Business').toString();
+            final recipient = (m['recipient_name'] ?? '').toString();
+            final lipa = (m['lipa_namba'] ?? '').toString();
+
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Card(
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                  leading: Container(
+                    height: 38,
+                    width: 38,
+                    decoration: BoxDecoration(
+                      color: AppTheme.secondary,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppTheme.border),
+                    ),
+                    child: const Icon(Icons.storefront_rounded, color: AppTheme.steel1, size: 19),
+                  ),
+                  title: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          business,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                        ),
+                      ),
+                      if (isMe)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: AppTheme.emerald.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: const Text(
+                            'YOU',
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.emerald,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  subtitle: Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          recipient,
+                          style: const TextStyle(fontSize: 12, color: AppTheme.mutedFg),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Lipa #$lipa • ${m['sms_count'] ?? 0} SMS • ${m['verified_count'] ?? 0} verified',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontFamily: 'monospace',
+                            color: AppTheme.steel1,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded, color: AppTheme.mutedFg),
+                  onTap: () => _openMerchantLogs(
+                    merchantId: uid,
+                    title: business,
+                    subtitle: '$recipient • Lipa #$lipa',
+                  ),
+                ),
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final tabBar = const TabBar(
+      indicatorColor: AppTheme.emerald,
+      labelColor: AppTheme.emerald,
+      unselectedLabelColor: AppTheme.mutedFg,
+      tabs: [
+        Tab(text: 'Overview'),
+        Tab(text: 'Verification Logs'),
+      ],
+    );
+
+    final tabViews = TabBarView(
+      children: [
+        _buildOverviewTab(),
+        _buildMerchantLogsDirectoryTab(),
+      ],
+    );
+
+    if (widget.embedded) {
+      return DefaultTabController(
+        length: 2,
+        child: Column(
+          children: [
+            Material(
+              color: AppTheme.background,
+              child: tabBar,
+            ),
+            Expanded(child: tabViews),
+          ],
+        ),
+      );
+    }
+
     return DefaultTabController(
       length: 2,
       child: Scaffold(
@@ -261,30 +485,51 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
           actions: [
             IconButton(
               icon: const Icon(Icons.refresh_rounded),
-              onPressed: _refreshAll,
+              onPressed: _loadOverview,
             ),
           ],
-          bottom: const TabBar(
-            indicatorColor: AppTheme.emerald,
-            labelColor: AppTheme.emerald,
-            unselectedLabelColor: AppTheme.mutedFg,
-            tabs: [
-              Tab(text: 'Overview'),
-              Tab(text: 'Verification Logs'),
-            ],
-          ),
+          bottom: tabBar,
         ),
-        body: TabBarView(
+        body: tabViews,
+      ),
+    );
+  }
+}
+
+class MerchantLogsDetailScreen extends StatelessWidget {
+  final String? merchantId;
+  final String title;
+  final String? subtitle;
+
+  const MerchantLogsDetailScreen({
+    super.key,
+    required this.merchantId,
+    required this.title,
+    this.subtitle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildOverviewTab(),
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: VerificationLogsSection(
-                isSuperAdminView: true,
-                refreshTrigger: _logRefreshTick,
+            Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+            if (subtitle != null && subtitle!.isNotEmpty)
+              Text(
+                subtitle!,
+                style: const TextStyle(fontSize: 11, color: AppTheme.mutedFg),
               ),
-            ),
           ],
+        ),
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: VerificationLogsSection(
+          isSuperAdminView: true,
+          filterMerchantId: merchantId,
+          titleOverride: merchantId == null ? 'ALL MERCHANT LOGS' : 'MERCHANT LOGS',
         ),
       ),
     );

@@ -5,8 +5,9 @@ import '../config/supabase_config.dart';
 
 class DeveloperGuideScreen extends StatefulWidget {
   final Map<String, dynamic>? merchantProfile;
+  final bool embedded;
 
-  const DeveloperGuideScreen({super.key, this.merchantProfile});
+  const DeveloperGuideScreen({super.key, this.merchantProfile, this.embedded = false});
 
   @override
   State<DeveloperGuideScreen> createState() => _DeveloperGuideScreenState();
@@ -354,6 +355,7 @@ STATUSES & FAILURE CODES
     * TRANSACTION_NOT_FOUND   : _transaction_id does not belong to your _api_key.
     * AMOUNT_MISMATCH         : SMS payer matched, but SMS TZS amount differed from _amount.
     * PAYER_MISMATCH          : SMS amount matched, but sender phone/name differed from _payer_identifier.
+    * AMOUNT_AND_PAYER_MISMATCH: Both the SMS TZS amount and sender phone/name differed from the pending checkout.
     * VERIFICATION_TIMEOUT    : No matching Selcom SMS received within 15 minutes.
 
 MANUAL TEST SMS (Paste inside HakikiPay App Dashboard)
@@ -614,6 +616,553 @@ $_sampleTestSms
 
   @override
   Widget build(BuildContext context) {
+    final content = ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
+      children: [
+        if (widget.embedded)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: OutlinedButton.icon(
+                onPressed: () =>
+                    _copy(_buildFullShareableGuide(), 'Integration & Testing Guide'),
+                icon: const Icon(Icons.share_rounded, size: 16),
+                label: const Text(
+                  'Copy Full Guide',
+                  style: TextStyle(fontSize: 12),
+                ),
+              ),
+            ),
+          ),
+
+        if (!_hasProfile)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.amber.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: Colors.amber.withValues(alpha: 0.3)),
+            ),
+            child: const Text(
+              'Save your Lipa Namba in Merchant Configuration first so your real API Key and personalized test SMS auto-fill below.',
+              style: TextStyle(fontSize: 12, color: Colors.amber),
+            ),
+          ),
+
+        // =====================================================================
+        // OVERVIEW: PLAIN-ENGLISH EXPLANATION FIRST
+        // =====================================================================
+        _sectionHeader('OVERVIEW', 'How HakikiPay Works With Your App'),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'HakikiPay connects your Selcom Lipa Namba SMS alerts directly to your website or mobile app so customer payments verify automatically.',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: AppTheme.foreground,
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                _stepRow(
+                  '1',
+                  'Customer pays your Lipa Namba',
+                  'Your app shows your Lipa Namba (#$_lipaNamba) and order amount. The customer sends money via M-Pesa, Mixx by Yas, Airtel Money, or Bank.',
+                ),
+                _stepRow(
+                  '2',
+                  'Your app asks HakikiPay to watch for the payment',
+                  'The customer enters their phone number, bank account name, or receipt reference in your app. Your backend sends that info + exact amount to HakikiPay.',
+                ),
+                _stepRow(
+                  '3',
+                  'This Android app reads your Selcom SMS',
+                  'When Selcom sends the confirmation SMS to your phone, HakikiPay automatically parses it and matches the amount and payer.',
+                ),
+                _stepRow(
+                  '4',
+                  'Your app receives Verified or Failed automatically',
+                  'Your backend polls status every few seconds. It unlocks the order on "verified", or displays the exact error reason on "failed".',
+                ),
+                const Divider(height: 22, color: AppTheme.border),
+                const Text(
+                  'What HakikiPay gives you:',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 6),
+                _bulletPoint(
+                  '3 connection credentials (Base URL, Gateway Header, Merchant Secret Key).',
+                ),
+                _bulletPoint(
+                  '2 simple API endpoints: one to start verification, one to check status.',
+                ),
+                _bulletPoint(
+                  '3 clear statuses ("pending", "verified", or "failed") with exact error codes, human-readable reasons, and fix hints whenever a check fails.',
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'What your app must send to HakikiPay:',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 6),
+                _bulletPoint(
+                  'Your Merchant Secret Key (_api_key) so we know the payment belongs to you.',
+                ),
+                _bulletPoint(
+                  'The exact expected amount in TZS (_amount, whole numbers only).',
+                ),
+                _bulletPoint(
+                  'The customer identifier (_payer_identifier): phone number, 2+ word bank name, or Selcom TransID/Ref.',
+                ),
+                _bulletPoint(
+                  'A short label (_source_type) describing what they bought (e.g. "order", "ticket", "subscription").',
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        // =====================================================================
+        // STEP 1: CONNECTION CREDENTIALS
+        // =====================================================================
+        _sectionHeader('STEP 1', 'Your 3 Connection Credentials'),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Every time your app talks to HakikiPay (both when starting verification AND when checking payment status), it uses all 3 values below from your backend server:',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.mutedFg,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                _credentialBlock(
+                  title: '1. Base URL',
+                  whereUsed: 'Request URL',
+                  explanation:
+                      'The server address where your backend sends POST requests. Add /start_payment_verification or /get_payment_status to the end of this URL.',
+                  value: _rpcBaseUrl,
+                  copyLabel: 'Base URL',
+                ),
+                _credentialBlock(
+                  title: '2. Gateway Header (apikey)',
+                  whereUsed: 'HTTP Header',
+                  explanation:
+                      'The public front-door key that lets your request reach the HakikiPay server. Always include it as an HTTP header named "apikey" on every call.',
+                  value: _gatewayKey,
+                  copyLabel: 'Gateway Header',
+                ),
+                _credentialBlock(
+                  title: '3. Merchant Secret Key (_api_key)',
+                  whereUsed: 'JSON Body',
+                  explanation:
+                      'Your private account key linked to Lipa Namba #$_lipaNamba. Put this inside the JSON body on every call. Keep it strictly on your backend server — never expose it in public browser/mobile code.',
+                  value: _merchantApiKey,
+                  copyLabel: 'Merchant Secret Key',
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        // =====================================================================
+        // STEP 2 & 3: CODE SNIPPETS
+        // =====================================================================
+        const SizedBox(height: 18),
+        const Text(
+          'CHOOSE YOUR BACKEND LANGUAGE',
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 1.0,
+            color: AppTheme.mutedFg,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          children: _languages.map((lang) {
+            final selected = _selectedLang == lang;
+            return ChoiceChip(
+              label: Text(lang, style: const TextStyle(fontSize: 12)),
+              selected: selected,
+              selectedColor: AppTheme.primary,
+              labelStyle: TextStyle(
+                color: selected ? AppTheme.primaryFg : AppTheme.foreground,
+                fontWeight: FontWeight.w600,
+              ),
+              onSelected: (_) => setState(() => _selectedLang = lang),
+            );
+          }).toList(),
+        ),
+
+        _sectionHeader('STEP 2', 'Start Payment Verification (At Checkout)'),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Call this from your backend the moment the customer clicks "I Have Paid". Name the function in your own code however you prefer (e.g., startPaymentVerification, initiateOrderPayment, or createPaymentIntent).',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.mutedFg,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _paramItem(
+                  '_api_key',
+                  'required',
+                  'Your secret hk_live_... Merchant Key.',
+                ),
+                _paramItem(
+                  '_amount',
+                  'required, integer',
+                  'Exact TZS amount expected (no commas or decimals, e.g. 1000).',
+                ),
+                _paramItem(
+                  '_payer_identifier',
+                  'required',
+                  'Customer phone (e.g. "0700123456"), bank name (2+ words), or TransID/Ref.',
+                ),
+                _paramItem(
+                  '_source_type',
+                  'required',
+                  'Any short category label for your records (e.g. "order", "booking", "ticket").',
+                ),
+                _paramItem(
+                  '_external_user_id',
+                  'optional',
+                  'Your app\'s order ID or customer ID.',
+                ),
+                _paramItem(
+                  '_external_user_email',
+                  'optional',
+                  'Customer email for your logs.',
+                ),
+                _codeBlock(
+                  'POST /start_payment_verification ($_selectedLang)',
+                  _startVerificationSnippet(),
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'Fast-path tip: If the Selcom SMS arrived before the customer clicked Verify, this call immediately returns {"status": "verified"} — unlock their order right away!',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: AppTheme.emerald,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        _sectionHeader('STEP 3', 'Check Payment Status (Until Verified or Failed)'),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'If Step 2 returns {"status": "pending"}, save the returned "id" and poll this endpoint every 3–5 seconds until status changes to "verified" OR "failed":',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.mutedFg,
+                    height: 1.4,
+                  ),
+                ),
+                _codeBlock(
+                  'POST /get_payment_status ($_selectedLang)',
+                  _checkStatusSnippet(),
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'Bonus endpoint: POST /list_merchant_transactions with {"_api_key": "..."} returns your latest 200 transactions for your admin dashboard.',
+                  style: TextStyle(fontSize: 11.5, color: AppTheme.mutedFg),
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        // =====================================================================
+        // STATUSES & DESCRIPTIVE ERROR HANDLING
+        // =====================================================================
+        _sectionHeader('STATUSES', 'Handling Pending, Verified & Failed Responses'),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Always stop polling once status is "verified" or "failed". Every failed response includes error_code, message (what went wrong), and hint (how to fix it):',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.mutedFg,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _paramItem(
+                  'pending',
+                  'keep polling',
+                  'Waiting for the matching Selcom SMS to arrive on your phone.',
+                  nameColor: Colors.amber,
+                ),
+                _paramItem(
+                  'verified',
+                  'unlock order',
+                  'Lipa Namba, exact amount, and payer matched. Save payment_reference.',
+                  nameColor: AppTheme.emerald,
+                ),
+                _paramItem(
+                  'failed',
+                  'stop & inspect',
+                  'Verification failed. Read error_code, message, and hint.',
+                  nameColor: Colors.redAccent,
+                ),
+                const Divider(height: 20, color: AppTheme.border),
+                const Text(
+                  'Error Codes & How to Fix Them:',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+                _paramItem(
+                  'INVALID_API_KEY',
+                  'auth',
+                  '_api_key does not match your Merchant Secret Key in Configuration.',
+                  nameColor: Colors.redAccent,
+                ),
+                _paramItem(
+                  'SUBSCRIPTION_INACTIVE',
+                  'billing',
+                  'Merchant trial or subscription has expired or been suspended.',
+                  nameColor: Colors.redAccent,
+                ),
+                _paramItem(
+                  'INVALID_AMOUNT',
+                  'input',
+                  '_amount must be a positive whole-number TZS integer (e.g. 60000).',
+                  nameColor: Colors.redAccent,
+                ),
+                _paramItem(
+                  'INVALID_PAYER_IDENTIFIER',
+                  'input',
+                  '_payer_identifier was empty or shorter than 3 characters.',
+                  nameColor: Colors.redAccent,
+                ),
+                _paramItem(
+                  'TRANSACTION_NOT_FOUND',
+                  'lookup',
+                  '_transaction_id does not exist for your _api_key.',
+                  nameColor: Colors.redAccent,
+                ),
+                _paramItem(
+                  'AMOUNT_MISMATCH',
+                  'sms mismatch',
+                  'Payer matched, but the SMS TZS amount differed from _amount.',
+                  nameColor: Colors.redAccent,
+                ),
+                _paramItem(
+                  'PAYER_MISMATCH',
+                  'sms mismatch',
+                  'Amount matched, but SMS phone/name differed from _payer_identifier.',
+                  nameColor: Colors.redAccent,
+                ),
+                _paramItem(
+                  'AMOUNT_AND_PAYER_MISMATCH',
+                  'sms mismatch',
+                  'Both the SMS TZS amount and sender phone/name differed from the pending checkout.',
+                  nameColor: Colors.redAccent,
+                ),
+                _paramItem(
+                  'VERIFICATION_TIMEOUT',
+                  'expired',
+                  'No matching Selcom SMS arrived within 15 minutes.',
+                  nameColor: Colors.redAccent,
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        // =====================================================================
+        // STEP 4: MANUAL TESTING
+        // =====================================================================
+        _sectionHeader('STEP 4', 'How to Test Manually (No Real Money)'),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Before sending real money, simulate a full checkout using the Paste SMS tool built into this app:',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.mutedFg,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _stepRow(
+                  '1',
+                  'Start a test checkout in your app',
+                  'Trigger /start_payment_verification from your app with your checkout _amount and _payer_identifier (phone number, 2+ word bank account name, or TransID/Ref).',
+                ),
+                _stepRow(
+                  '2',
+                  'Copy the sample SMS below & replace the sample values',
+                  'Your Lipa Namba (#$_lipaNamba), Registered Name ($_recipientName), and today\'s live date/time are already filled in.',
+                ),
+                Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: Colors.amber.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: const Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'IMPORTANT — REPLACE THESE SAMPLE VALUES TO MATCH YOUR APP CHECKOUT:',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.amber,
+                          letterSpacing: 0.4,
+                        ),
+                      ),
+                      SizedBox(height: 6),
+                      Text.rich(
+                        TextSpan(
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.foreground,
+                            height: 1.45,
+                          ),
+                          children: [
+                            TextSpan(
+                              text: '• Amount (TZS 1,000.00): ',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            TextSpan(
+                              text:
+                                  'Change 1,000.00 to the exact checkout amount sent in _amount (e.g. TZS 2,500.00).\n',
+                            ),
+                            TextSpan(
+                              text:
+                                  '• Payer Name / Phone (SAMPLE CUSTOMER (0700***3456)): ',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            TextSpan(
+                              text:
+                                  'Replace with the real bank account name, masked phone number (first 4 & last 4 digits), or TransID/Ref that your app passed in _payer_identifier.\n',
+                            ),
+                            TextSpan(
+                              text:
+                                  '• TransID & Ref (503-SAMPLE123456 / 1967000001): ',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            TextSpan(
+                              text:
+                                  'Change the last digits on every new test so it is not flagged as a Duplicate.',
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                _stepRow(
+                  '3',
+                  'Paste & verify on the Dashboard',
+                  'Go to the Dashboard tab, tap the Paste SMS button, paste your edited SMS, and tap "Parse & Verify".',
+                ),
+                _stepRow(
+                  '4',
+                  'Inspect the result',
+                  'The Verification Log will record VERIFIED (or FAILED with exact mismatch details if amount/payer differed). Tap any log entry to view full details and the raw SMS.',
+                ),
+                _codeBlock(
+                  'Sample Test SMS (Edit Amount, Payer/Phone & TransID before pasting)',
+                  _sampleTestSms,
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        // =====================================================================
+        // STEP 5: GO LIVE (ANDROID 13–16 & SAMSUNG AUTO BLOCKER)
+        // =====================================================================
+        _sectionHeader('STEP 5', 'Go Live: Real-Time SMS Verification'),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Once manual testing succeeds, prepare the Android phone that receives your Selcom Lipa Namba SMS messages:',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.mutedFg,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _stepRow(
+                  '1',
+                  'Unlock Restricted SMS Permissions (Android 13–16)',
+                  'If SMS permission is greyed out, long-press HakikiPay → App info → tap the 3-dot menu (top right) or scroll to the bottom → tap "Allow restricted settings", confirm your PIN, then open Permissions → SMS → Allow.',
+                ),
+                _stepRow(
+                  '2',
+                  'Check Android 16 Advanced Protection / Samsung Auto Blocker',
+                  'If installing updates is blocked on Android 16 or Samsung One UI, temporarily turn off Security & privacy → Advanced Protection (or Auto Blocker on Samsung), install the update, then turn protection right back on.',
+                ),
+                _stepRow(
+                  '3',
+                  'Set Battery Usage to Unrestricted',
+                  'Open Phone Settings → Apps → HakikiPay → Battery → select "Unrestricted" so the phone listens for incoming Selcom SMS messages even when the screen is locked.',
+                ),
+                _stepRow(
+                  '4',
+                  'Run one small live transaction',
+                  'Trigger a real checkout in your app for TZS 100–200, send that exact amount to Lipa Namba #$_lipaNamba from your mobile money wallet, and watch HakikiPay verify and unlock it automatically within seconds.',
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+
+    if (widget.embedded) {
+      return content;
+    }
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Integration & Testing Guide'),
@@ -621,338 +1170,12 @@ $_sampleTestSms
           IconButton(
             icon: const Icon(Icons.share_rounded, size: 20),
             tooltip: 'Copy Full Guide to Share',
-            onPressed: () => _copy(_buildFullShareableGuide(), 'Full integration guide'),
+            onPressed: () =>
+                _copy(_buildFullShareableGuide(), 'Full integration guide'),
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
-        children: [
-          if (!_hasProfile)
-            Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.amber.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: Colors.amber.withValues(alpha: 0.3)),
-              ),
-              child: const Text(
-                'Save your Lipa Namba in Merchant Configuration first so your real API Key and personalized test SMS auto-fill below.',
-                style: TextStyle(fontSize: 12, color: Colors.amber),
-              ),
-            ),
-
-          // ===================================================================
-          // OVERVIEW: PLAIN-ENGLISH EXPLANATION FIRST
-          // ===================================================================
-          _sectionHeader('OVERVIEW', 'How HakikiPay Works With Your App'),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'HakikiPay connects your Selcom Lipa Namba SMS alerts directly to your website or mobile app so customer payments verify automatically.',
-                    style: TextStyle(fontSize: 12.5, color: AppTheme.foreground, height: 1.45),
-                  ),
-                  const SizedBox(height: 14),
-                  _stepRow(
-                    '1',
-                    'Customer pays your Lipa Namba',
-                    'Your app shows your Lipa Namba (#$_lipaNamba) and order amount. The customer sends money via M-Pesa, Mixx by Yas, Airtel Money, or Bank.',
-                  ),
-                  _stepRow(
-                    '2',
-                    'Your app asks HakikiPay to watch for the payment',
-                    'The customer enters their phone number, bank account name, or receipt reference in your app. Your backend sends that info + exact amount to HakikiPay.',
-                  ),
-                  _stepRow(
-                    '3',
-                    'This Android app reads your Selcom SMS',
-                    'When Selcom sends the confirmation SMS to your phone, HakikiPay automatically parses it and matches the amount and payer.',
-                  ),
-                  _stepRow(
-                    '4',
-                    'Your app receives Verified or Failed automatically',
-                    'Your backend polls status every few seconds. It unlocks the order on "verified", or displays the exact error reason on "failed".',
-                  ),
-                  const Divider(height: 22, color: AppTheme.border),
-                  const Text(
-                    'What HakikiPay gives you:',
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 6),
-                  _bulletPoint('3 connection credentials (Base URL, Gateway Header, Merchant Secret Key).'),
-                  _bulletPoint('2 simple API endpoints: one to start verification, one to check status.'),
-                  _bulletPoint('3 clear statuses ("pending", "verified", or "failed") with exact error codes, human-readable reasons, and fix hints whenever a check fails.'),
-                  const SizedBox(height: 10),
-                  const Text(
-                    'What your app must send to HakikiPay:',
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 6),
-                  _bulletPoint('Your Merchant Secret Key (_api_key) so we know the payment belongs to you.'),
-                  _bulletPoint('The exact expected amount in TZS (_amount, whole numbers only).'),
-                  _bulletPoint('The customer identifier (_payer_identifier): phone number, 2+ word bank name, or Selcom TransID/Ref.'),
-                  _bulletPoint('A short label (_source_type) describing what they bought (e.g. "order", "ticket", "subscription").'),
-                ],
-              ),
-            ),
-          ),
-
-          // ===================================================================
-          // STEP 1: CONNECTION CREDENTIALS
-          // ===================================================================
-          _sectionHeader('STEP 1', 'Your 3 Connection Credentials'),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Every time your app talks to HakikiPay (both when starting verification AND when checking payment status), it uses all 3 values below from your backend server:',
-                    style: TextStyle(fontSize: 12, color: AppTheme.mutedFg, height: 1.4),
-                  ),
-                  const SizedBox(height: 14),
-                  _credentialBlock(
-                    title: '1. Base URL',
-                    whereUsed: 'Request URL',
-                    explanation:
-                        'The server address where your backend sends POST requests. Add /start_payment_verification or /get_payment_status to the end of this URL.',
-                    value: _rpcBaseUrl,
-                    copyLabel: 'Base URL',
-                  ),
-                  _credentialBlock(
-                    title: '2. Gateway Header (apikey)',
-                    whereUsed: 'HTTP Header',
-                    explanation:
-                        'The public front-door key that lets your request reach the HakikiPay server. Always include it as an HTTP header named "apikey" on every call.',
-                    value: _gatewayKey,
-                    copyLabel: 'Gateway Header',
-                  ),
-                  _credentialBlock(
-                    title: '3. Merchant Secret Key (_api_key)',
-                    whereUsed: 'JSON Body',
-                    explanation:
-                        'Your private account key linked to Lipa Namba #$_lipaNamba. Put this inside the JSON body on every call. Keep it strictly on your backend server — never expose it in public browser/mobile code.',
-                    value: _merchantApiKey,
-                    copyLabel: 'Merchant Secret Key',
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          // ===================================================================
-          // STEP 2 & 3: CODE SNIPPETS
-          // ===================================================================
-          const SizedBox(height: 18),
-          const Text(
-            'CHOOSE YOUR BACKEND LANGUAGE',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 1.0,
-              color: AppTheme.mutedFg,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            children: _languages.map((lang) {
-              final selected = _selectedLang == lang;
-              return ChoiceChip(
-                label: Text(lang, style: const TextStyle(fontSize: 12)),
-                selected: selected,
-                selectedColor: AppTheme.primary,
-                labelStyle: TextStyle(
-                  color: selected ? AppTheme.primaryFg : AppTheme.foreground,
-                  fontWeight: FontWeight.w600,
-                ),
-                onSelected: (_) => setState(() => _selectedLang = lang),
-              );
-            }).toList(),
-          ),
-
-          _sectionHeader('STEP 2', 'Start Payment Verification (At Checkout)'),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Call this from your backend the moment the customer clicks "I Have Paid". Name the function in your own code however you prefer (e.g., startPaymentVerification, initiateOrderPayment, or createPaymentIntent).',
-                    style: TextStyle(fontSize: 12, color: AppTheme.mutedFg, height: 1.4),
-                  ),
-                  const SizedBox(height: 12),
-                  _paramItem('_api_key', 'required', 'Your secret hk_live_... Merchant Key.'),
-                  _paramItem('_amount', 'required, integer', 'Exact TZS amount expected (no commas or decimals, e.g. 1000).'),
-                  _paramItem('_payer_identifier', 'required', 'Customer phone (e.g. "0700123456"), bank name (2+ words), or TransID/Ref.'),
-                  _paramItem('_source_type', 'required', 'Any short category label for your records (e.g. "order", "booking", "ticket").'),
-                  _paramItem('_external_user_id', 'optional', 'Your app\'s order ID or customer ID.'),
-                  _paramItem('_external_user_email', 'optional', 'Customer email for your logs.'),
-                  _codeBlock(
-                    'POST /start_payment_verification ($_selectedLang)',
-                    _startVerificationSnippet(),
-                  ),
-                  const SizedBox(height: 10),
-                  const Text(
-                    'Fast-path tip: If the Selcom SMS arrived before the customer clicked Verify, this call immediately returns {"status": "verified"} — unlock their order right away!',
-                    style: TextStyle(fontSize: 11.5, color: AppTheme.emerald, height: 1.35),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          _sectionHeader('STEP 3', 'Check Payment Status (Until Verified or Failed)'),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'If Step 2 returns {"status": "pending"}, save the returned "id" and poll this endpoint every 3–5 seconds until status changes to "verified" OR "failed":',
-                    style: TextStyle(fontSize: 12, color: AppTheme.mutedFg, height: 1.4),
-                  ),
-                  _codeBlock(
-                    'POST /get_payment_status ($_selectedLang)',
-                    _checkStatusSnippet(),
-                  ),
-                  const SizedBox(height: 10),
-                  const Text(
-                    'Bonus endpoint: POST /list_merchant_transactions with {"_api_key": "..."} returns your latest 200 transactions for your admin dashboard.',
-                    style: TextStyle(fontSize: 11.5, color: AppTheme.mutedFg),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          // ===================================================================
-          // STATUSES & DESCRIPTIVE ERROR HANDLING
-          // ===================================================================
-          _sectionHeader('STATUSES', 'Handling Pending, Verified & Failed Responses'),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Always stop polling once status is "verified" or "failed". Every failed response includes error_code, message (what went wrong), and hint (how to fix it):',
-                    style: TextStyle(fontSize: 12, color: AppTheme.mutedFg, height: 1.4),
-                  ),
-                  const SizedBox(height: 12),
-                  _paramItem('pending', 'keep polling', 'Waiting for the matching Selcom SMS to arrive on your phone.', nameColor: Colors.amber),
-                  _paramItem('verified', 'unlock order', 'Lipa Namba, exact amount, and payer matched. Save payment_reference.', nameColor: AppTheme.emerald),
-                  _paramItem('failed', 'stop & inspect', 'Verification failed. Read error_code, message, and hint.', nameColor: Colors.redAccent),
-                  const Divider(height: 20, color: AppTheme.border),
-                  const Text(
-                    'Error Codes & How to Fix Them:',
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 8),
-                  _paramItem('INVALID_API_KEY', 'auth', '_api_key does not match your Merchant Secret Key in Configuration.', nameColor: Colors.redAccent),
-                  _paramItem('SUBSCRIPTION_INACTIVE', 'billing', 'Merchant trial or subscription has expired or been suspended.', nameColor: Colors.redAccent),
-                  _paramItem('INVALID_AMOUNT', 'input', '_amount must be a positive whole-number TZS integer (e.g. 60000).', nameColor: Colors.redAccent),
-                  _paramItem('INVALID_PAYER_IDENTIFIER', 'input', '_payer_identifier was empty or shorter than 3 characters.', nameColor: Colors.redAccent),
-                  _paramItem('TRANSACTION_NOT_FOUND', 'lookup', '_transaction_id does not exist for your _api_key.', nameColor: Colors.redAccent),
-                  _paramItem('AMOUNT_MISMATCH', 'sms mismatch', 'Payer matched, but the SMS TZS amount differed from _amount.', nameColor: Colors.redAccent),
-                  _paramItem('PAYER_MISMATCH', 'sms mismatch', 'Amount matched, but SMS phone/name differed from _payer_identifier.', nameColor: Colors.redAccent),
-                  _paramItem('VERIFICATION_TIMEOUT', 'expired', 'No matching Selcom SMS arrived within 15 minutes.', nameColor: Colors.redAccent),
-                ],
-              ),
-            ),
-          ),
-
-          // ===================================================================
-          // STEP 4: MANUAL TESTING
-          // ===================================================================
-          _sectionHeader('STEP 4', 'How to Test Manually (No Real Money)'),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Before sending real money, simulate a full checkout using the Paste SMS tool built into this app:',
-                    style: TextStyle(fontSize: 12, color: AppTheme.mutedFg, height: 1.4),
-                  ),
-                  const SizedBox(height: 12),
-                  _stepRow(
-                    '1',
-                    'Send a test request from your app',
-                    'Call /start_payment_verification with _amount: 1000 and _payer_identifier: "0700123456". Save the returned transaction "id" (status will be "pending").',
-                  ),
-                  _stepRow(
-                    '2',
-                    'Copy your personalized sample SMS below',
-                    'This sample sms uses your real Lipa Namba (#$_lipaNamba) and Registered Name ($_recipientName), with a sample customer phone number (0700***3456) paying TZS 1,000. On repeat tests, change the last digits of TransID.',
-                  ),
-                  _stepRow(
-                    '3',
-                    'Paste it in the HakikiPay Dashboard',
-                    'Go back to the main Dashboard, tap the Paste icon in the top bar, paste the sample SMS, and tap "Parse & Verify".',
-                  ),
-                  _stepRow(
-                    '4',
-                    'Confirm verified (or inspect failure reason)',
-                    'The Dashboard log will show "VERIFIED & UNLOCKED!" (or an exact FAILED diagnostic if amount/payer differed), and /get_payment_status will return the matching status.',
-                  ),
-                  _codeBlock('Sample Test SMS (For Lipa #$_lipaNamba)', _sampleTestSms),
-                ],
-              ),
-            ),
-          ),
-
-          // ===================================================================
-          // STEP 5: GO LIVE (ANDROID 13–16 & SAMSUNG AUTO BLOCKER)
-          // ===================================================================
-          _sectionHeader('STEP 5', 'Go Live: Real-Time SMS Verification'),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Once manual testing succeeds, prepare the Android phone that receives your Selcom Lipa Namba SMS messages:',
-                    style: TextStyle(fontSize: 12, color: AppTheme.mutedFg, height: 1.4),
-                  ),
-                  const SizedBox(height: 12),
-                  _stepRow(
-                    '1',
-                    'Unlock Restricted SMS Permissions (Android 13–16)',
-                    'If SMS permission is greyed out, long-press HakikiPay → App info → tap the 3-dot menu (top right) or scroll to the bottom → tap "Allow restricted settings", confirm your PIN, then open Permissions → SMS → Allow.',
-                  ),
-                  _stepRow(
-                    '2',
-                    'Check Android 16 Advanced Protection / Samsung Auto Blocker',
-                    'If installing updates is blocked on Android 16 or Samsung One UI, temporarily turn off Security & privacy → Advanced Protection (or Auto Blocker on Samsung), install the update, then turn protection right back on.',
-                  ),
-                  _stepRow(
-                    '3',
-                    'Set Battery Usage to Unrestricted',
-                    'Open Phone Settings → Apps → HakikiPay → Battery → select "Unrestricted" so the phone listens for incoming Selcom SMS messages even when the screen is locked.',
-                  ),
-                  _stepRow(
-                    '4',
-                    'Run one small live transaction',
-                    'Trigger a real checkout in your app for TZS 100–200, send that exact amount to Lipa Namba #$_lipaNamba from your mobile money wallet, and watch HakikiPay verify and unlock it automatically within seconds.',
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
+      body: content,
     );
   }
 }

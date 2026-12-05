@@ -114,7 +114,7 @@ class SelcomPaymentSms {
       final channelMatch = RegExp(r'Channel\s+([^\r\n]+)', caseSensitive: false).firstMatch(text);
       final payerMatch = RegExp(r'Payer\s+(.+?)\s*\(([^)]+)\)', caseSensitive: false).firstMatch(text);
       final fromMatch = RegExp(r'From\s+([0-9+]+)', caseSensitive: false).firstMatch(text);
-      final timeMatch = RegExp(r'(\d{2}/\d{2}/\d{4}\s+\d{1,2}:\d{2}:\d{2}\s*[AP]M)', caseSensitive: false).firstMatch(text);
+      final timeMatch = RegExp(r'(\d{2}/\d{2}/\d{4}\s+\d{1,2}:\d{2}(?::\d{2})?\s*[AP]M)', caseSensitive: false).firstMatch(text);
 
       if (amountMatch == null || transIdMatch == null) return null;
 

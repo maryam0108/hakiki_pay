@@ -1,16 +1,16 @@
-// Dedicated dashboard managing the real-time listener, 15s cron sweep, and manual paste dialog
+// Dedicated dashboard managing the real-time listener, 15s cron sweep, manual paste dialog, and bottom navigation
 
 import 'dart:async';
 import 'dart:io' show Platform;
-import 'package:flutter/material.dart';
 import 'package:another_telephony/telephony.dart';
-import 'package:hakiki_pay/screens/developer_guide_screen.dart';
+import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config/app_theme.dart';
 import '../services/background_sms_handler.dart';
 import '../services/selcom_parser.dart';
 import '../widgets/verification_logs_section.dart';
+import 'developer_guide_screen.dart';
 import 'merchant_config_screen.dart';
 import 'super_admin_screen.dart';
 
@@ -29,6 +29,7 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
   DateTime? _lastSweepAt;
   bool _isSuperAdmin = false;
   int _logRefreshTick = 0;
+  int _currentTab = 0;
 
   Map<String, dynamic>? _merchantProfile;
   bool _loadingProfile = true;
@@ -100,7 +101,7 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
     if (Platform.isAndroid) {
       await _initAndroidSmsListeners();
     } else {
-      _showToast('iOS Mode: Use Paste icon to test or verify SMS.');
+      _showToast('iOS Mode: Use Paste SMS to test or verify.');
     }
   }
 
@@ -143,18 +144,13 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
     }
   }
 
-  Future<void> _openConfigScreen() async {
-    final updated = await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => MerchantConfigScreen(initialProfile: _merchantProfile),
-      ),
-    );
-    if (updated != null && mounted) {
-      setState(() => _merchantProfile = updated);
-      _showToast('Updated config: Lipa #${updated['lipa_namba']}');
-      if (Platform.isAndroid) _sweepInbox();
-    }
+  void _handleConfigSaved(Map<String, dynamic> updated) {
+    setState(() {
+      _merchantProfile = updated;
+      _currentTab = 0;
+    });
+    if (Platform.isAndroid) _sweepInbox();
+    _refreshLogs();
   }
 
   Future<void> _initAndroidSmsListeners() async {
@@ -203,7 +199,7 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
   Future<void> _processSms(String? sender, String? body, {required String source}) async {
     if (_configuredLipa.isEmpty) {
       if (source == 'MANUAL') {
-        _showToast('Configure your Lipa Namba in Settings before verifying.');
+        _showToast('Configure your Lipa Namba in Config before verifying.');
       }
       return;
     }
@@ -296,7 +292,7 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
 
   Future<void> _showManualPasteDialog() async {
     final ctrl = TextEditingController();
-    await showDialog(
+    await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Test / Paste Selcom SMS'),
@@ -308,7 +304,10 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
             onPressed: () {
               final text = ctrl.text;
@@ -322,52 +321,219 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
     );
   }
 
+  Widget _buildHomeTab() {
+    final hasConfig = _configuredLipa.isNotEmpty;
+
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!_loadingProfile && !hasConfig)
+            Container(
+              margin: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.amber.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.amber.withValues(alpha: 0.3)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.warning_amber_rounded, color: Colors.amber),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Text(
+                      'Set up your Selcom Lipa Namba & Recipient Name to start verifying transactions.',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: () => setState(() => _currentTab = 2),
+                    child: const Text('Configure'),
+                  ),
+                ],
+              ),
+            ),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.circle,
+                              size: 10,
+                              color: (_listenerActive && hasConfig)
+                                  ? AppTheme.emerald
+                                  : Colors.amber,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                hasConfig
+                                    ? '$_businessName • Lipa #$_configuredLipa'
+                                    : 'Awaiting Merchant Setup',
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 14,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      InkWell(
+                        onTap: () => setState(() => _currentTab = 2),
+                        child: const Text(
+                          'Edit',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.steel1,
+                            decoration: TextDecoration.underline,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (hasConfig) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Recipient: $_configuredRecipient',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontFamily: 'monospace',
+                        color: AppTheme.mutedFg,
+                      ),
+                    ),
+                  ],
+                  if (Platform.isAndroid) ...[
+                    const Divider(height: 22, color: AppTheme.border),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _lastSweepAt != null
+                                ? 'Last sweep: ${_lastSweepAt!.toLocal().toString().substring(11, 19)}'
+                                : '15s inbox cron active',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.mutedFg,
+                            ),
+                          ),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: (_isSyncing || !hasConfig) ? null : _sweepInbox,
+                          icon: const Icon(Icons.sync_rounded, size: 16),
+                          label: Text(_isSyncing ? 'Scanning...' : 'Sweep Now'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Expanded(
+            child: VerificationLogsSection(
+              isSuperAdminView: false,
+              refreshTrigger: _logRefreshTick,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _appBarTitle() {
+    switch (_currentTab) {
+      case 1:
+        return 'Integration Guide';
+      case 2:
+        return 'Merchant Config';
+      case 3:
+        return 'Super Admin';
+      default:
+        return 'HakikiPay';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final hasConfig = _configuredLipa.isNotEmpty;
+    final destinations = <NavigationDestination>[
+      const NavigationDestination(
+        icon: Icon(Icons.home_outlined),
+        selectedIcon: Icon(Icons.home_rounded),
+        label: 'Home',
+      ),
+      const NavigationDestination(
+        icon: Icon(Icons.menu_book_outlined),
+        selectedIcon: Icon(Icons.menu_book_rounded),
+        label: 'Guide',
+      ),
+      const NavigationDestination(
+        icon: Icon(Icons.tune_outlined),
+        selectedIcon: Icon(Icons.tune_rounded),
+        label: 'Config',
+      ),
+      if (_isSuperAdmin)
+        const NavigationDestination(
+          icon: Icon(Icons.admin_panel_settings_outlined),
+          selectedIcon: Icon(Icons.admin_panel_settings_rounded),
+          label: 'Admin',
+        ),
+    ];
+
+    final activeIndex =
+        _currentTab >= destinations.length ? 0 : _currentTab;
+
+    Widget currentBody;
+    switch (activeIndex) {
+      case 1:
+        currentBody = DeveloperGuideScreen(
+          merchantProfile: _merchantProfile,
+          embedded: true,
+        );
+        break;
+      case 2:
+        currentBody = MerchantConfigScreen(
+          key: ValueKey(_merchantProfile?['updated_at'] ?? 'config'),
+          initialProfile: _merchantProfile,
+          embedded: true,
+          onSaved: _handleConfigSaved,
+          onOpenGuide: () => setState(() => _currentTab = 1),
+        );
+        break;
+      case 3:
+        currentBody = const SuperAdminScreen(embedded: true);
+        break;
+      default:
+        currentBody = _buildHomeTab();
+    }
 
     return Scaffold(
       appBar: AppBar(
-        title: const Row(
-          children: [
-            SizedBox(width: 10),
-            Text('HakikiPay'),
-          ],
+        title: Text(
+          _appBarTitle(),
+          style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         actions: [
-          if (_isSuperAdmin)
-            IconButton(
-              icon: const Icon(Icons.admin_panel_settings_rounded, size: 20, color: AppTheme.emerald),
-              tooltip: 'Super Admin Insights',
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const SuperAdminScreen()),
-                );
-              },
+          if (activeIndex == 0)
+            TextButton.icon(
+              onPressed: _showManualPasteDialog,
+              icon: const Icon(Icons.paste_rounded, size: 17),
+              label: const Text('Test SMS', style: TextStyle(fontSize: 12)),
             ),
-          IconButton(
-            icon: const Icon(Icons.paste_rounded, size: 20),
-            tooltip: 'Paste / Test SMS',
-            onPressed: _showManualPasteDialog,
-          ),
-          IconButton(
-            icon: const Icon(Icons.tune_rounded, size: 20),
-            tooltip: 'Merchant Configuration',
-            onPressed: _openConfigScreen,
-          ),
-          IconButton(
-            icon: const Icon(Icons.menu_book_rounded, size: 20),
-            tooltip: 'Developer Integration Guide',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => DeveloperGuideScreen(merchantProfile: _merchantProfile),
-                ),
-              );
-            },
-          ),
           IconButton(
             icon: const Icon(Icons.logout_rounded, size: 20),
             tooltip: 'Sign out',
@@ -375,120 +541,38 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
           ),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (!_loadingProfile && !hasConfig)
-              Container(
-                margin: const EdgeInsets.only(bottom: 14),
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: Colors.amber.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.amber.withValues(alpha: 0.3)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.warning_amber_rounded, color: Colors.amber),
-                    const SizedBox(width: 12),
-                    const Expanded(
-                      child: Text(
-                        'Set up your Selcom Lipa Namba & Recipient Name to start verifying transactions.',
-                        style: TextStyle(fontSize: 12),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      onPressed: _openConfigScreen,
-                      child: const Text('Configure'),
-                    ),
-                  ],
-                ),
-              ),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.circle,
-                              size: 10,
-                              color: (_listenerActive && hasConfig) ? AppTheme.emerald : Colors.amber,
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              hasConfig
-                                  ? '$_businessName • Lipa #$_configuredLipa'
-                                  : 'Awaiting Merchant Setup',
-                              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                            ),
-                          ],
-                        ),
-                        InkWell(
-                          onTap: _openConfigScreen,
-                          child: const Text(
-                            'Edit',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppTheme.steel1,
-                              decoration: TextDecoration.underline,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (hasConfig) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        'Recipient: $_configuredRecipient',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontFamily: 'monospace',
-                          color: AppTheme.mutedFg,
-                        ),
-                      ),
-                    ],
-                    if (Platform.isAndroid) ...[
-                      const Divider(height: 22, color: AppTheme.border),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              _lastSweepAt != null
-                                  ? 'Last sweep: ${_lastSweepAt!.toLocal().toString().substring(11, 19)}'
-                                  : '15s inbox cron active',
-                              style: const TextStyle(fontSize: 12, color: AppTheme.mutedFg),
-                            ),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: (_isSyncing || !hasConfig) ? null : _sweepInbox,
-                            icon: const Icon(Icons.sync_rounded, size: 16),
-                            label: Text(_isSyncing ? 'Scanning...' : 'Sweep Now'),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Expanded(
-              child: VerificationLogsSection(
-                isSuperAdminView: false,
-                refreshTrigger: _logRefreshTick,
-              ),
-            ),
-          ],
+      body: currentBody,
+      bottomNavigationBar: NavigationBarTheme(
+        data: NavigationBarThemeData(
+          backgroundColor: AppTheme.card,
+          indicatorColor: AppTheme.emerald.withValues(alpha: 0.16),
+          iconTheme: WidgetStateProperty.resolveWith((states) {
+            final selected = states.contains(WidgetState.selected);
+            return IconThemeData(
+              size: 22,
+              color: selected ? AppTheme.emerald : AppTheme.mutedFg,
+            );
+          }),
+          labelTextStyle: WidgetStateProperty.resolveWith((states) {
+            final selected = states.contains(WidgetState.selected);
+            return TextStyle(
+              fontSize: 11.5,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: selected ? AppTheme.emerald : AppTheme.mutedFg,
+            );
+          }),
+        ),
+        child: Container(
+          decoration: const BoxDecoration(
+            border: Border(top: BorderSide(color: AppTheme.border)),
+          ),
+          child: NavigationBar(
+            height: 66,
+            selectedIndex: activeIndex,
+            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+            onDestinationSelected: (idx) => setState(() => _currentTab = idx),
+            destinations: destinations,
+          ),
         ),
       ),
     );

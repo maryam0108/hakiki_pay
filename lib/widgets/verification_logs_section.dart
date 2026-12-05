@@ -8,11 +8,15 @@ enum LogDatePreset { today, last7Days, last30Days, all, custom }
 
 class VerificationLogsSection extends StatefulWidget {
   final bool isSuperAdminView;
+  final String? filterMerchantId;
+  final String? titleOverride;
   final int refreshTrigger;
 
   const VerificationLogsSection({
     super.key,
     this.isSuperAdminView = false,
+    this.filterMerchantId,
+    this.titleOverride,
     this.refreshTrigger = 0,
   });
 
@@ -39,7 +43,8 @@ class _VerificationLogsSectionState extends State<VerificationLogsSection> {
   @override
   void didUpdateWidget(covariant VerificationLogsSection oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.refreshTrigger != widget.refreshTrigger) {
+    if (oldWidget.refreshTrigger != widget.refreshTrigger ||
+        oldWidget.filterMerchantId != widget.filterMerchantId) {
       _fetchLogs();
     }
   }
@@ -96,7 +101,10 @@ class _VerificationLogsSectionState extends State<VerificationLogsSection> {
       final client = Supabase.instance.client;
       var query = client.from('verification_logs').select();
 
-      if (!widget.isSuperAdminView) {
+      if (widget.filterMerchantId != null &&
+          widget.filterMerchantId!.isNotEmpty) {
+        query = query.eq('merchant_id', widget.filterMerchantId!);
+      } else if (!widget.isSuperAdminView) {
         final uid = client.auth.currentUser?.id;
         if (uid == null) {
           if (mounted) setState(() => _loading = false);
@@ -530,6 +538,7 @@ class _VerificationLogsSectionState extends State<VerificationLogsSection> {
     return ChoiceChip(
       label: Text(label, style: const TextStyle(fontSize: 11)),
       selected: selected,
+      showCheckmark: false,
       visualDensity: VisualDensity.compact,
       selectedColor: AppTheme.primary,
       labelStyle: TextStyle(
@@ -568,11 +577,14 @@ class _VerificationLogsSectionState extends State<VerificationLogsSection> {
     if (_logs.isEmpty) {
       return const Center(
         child: Text(
-          'No verification logs for this date filter.',
+          'No verification logs for this filter.',
           style: TextStyle(color: AppTheme.mutedFg, fontSize: 13),
         ),
       );
     }
+
+    final showMerchantBadge =
+        widget.isSuperAdminView && widget.filterMerchantId == null;
 
     return ListView.separated(
       padding: const EdgeInsets.all(10),
@@ -615,7 +627,7 @@ class _VerificationLogsSectionState extends State<VerificationLogsSection> {
                         color: AppTheme.mutedFg,
                       ),
                     ),
-                    if (widget.isSuperAdminView && businessName.isNotEmpty) ...[
+                    if (showMerchantBadge && businessName.isNotEmpty) ...[
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
@@ -697,21 +709,27 @@ class _VerificationLogsSectionState extends State<VerificationLogsSection> {
             ? '${_formatShortDate(_customRange!.start)}–${_formatShortDate(_customRange!.end)}'
             : 'Date';
 
+    final heading = widget.titleOverride ??
+        (widget.isSuperAdminView
+            ? 'ALL MERCHANT LOGS'
+            : 'VERIFICATION LOG HISTORY');
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              widget.isSuperAdminView
-                  ? 'ALL MERCHANT LOGS'
-                  : 'VERIFICATION LOG HISTORY',
-              style: const TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 11,
-                letterSpacing: 1.1,
-                color: AppTheme.mutedFg,
+            Expanded(
+              child: Text(
+                heading,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 11,
+                  letterSpacing: 1.1,
+                  color: AppTheme.mutedFg,
+                ),
               ),
             ),
             Row(
@@ -743,8 +761,16 @@ class _VerificationLogsSectionState extends State<VerificationLogsSection> {
                         child: Text('Failed'),
                       ),
                       DropdownMenuItem(
+                        value: 'duplicate',
+                        child: Text('Duplicate'),
+                      ),
+                      DropdownMenuItem(
                         value: 'ignored',
                         child: Text('Ignored'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'error',
+                        child: Text('Error'),
                       ),
                     ],
                     onChanged: (value) {
@@ -754,7 +780,7 @@ class _VerificationLogsSectionState extends State<VerificationLogsSection> {
                     },
                   ),
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: 6),
                 IconButton(
                   icon: const Icon(Icons.refresh_rounded, size: 18),
                   tooltip: 'Refresh logs',

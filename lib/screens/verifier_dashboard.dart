@@ -10,6 +10,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config/app_theme.dart';
 import '../services/background_sms_handler.dart';
 import '../services/selcom_parser.dart';
+import '../widgets/verification_logs_section.dart';
 import 'merchant_config_screen.dart';
 import 'super_admin_screen.dart';
 
@@ -26,8 +27,8 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
   bool _isSyncing = false;
   bool _listenerActive = false;
   DateTime? _lastSweepAt;
-  final List<String> _logs = [];
   bool _isSuperAdmin = false;
+  int _logRefreshTick = 0;
 
   Map<String, dynamic>? _merchantProfile;
   bool _loadingProfile = true;
@@ -48,12 +49,58 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
     super.dispose();
   }
 
+  void _refreshLogs() {
+    if (mounted) setState(() => _logRefreshTick++);
+  }
+
+  void _showToast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg), duration: const Duration(seconds: 3)),
+    );
+  }
+
+  Future<void> _saveLocalLog({
+    required String source,
+    required String outcome,
+    required String summary,
+    required String message,
+    String? errorCode,
+    String? hint,
+    String? rawSms,
+    SelcomPaymentSms? parsed,
+  }) async {
+    try {
+      final user = Supabase.instance.client.auth.currentUser;
+      if (user == null) return;
+
+      await Supabase.instance.client.from('verification_logs').insert({
+        'merchant_id': user.id,
+        'merchant_lipa_namba': _configuredLipa,
+        'business_name': _businessName,
+        'source': source,
+        'outcome': outcome,
+        'error_code': errorCode,
+        'summary': summary,
+        'message': message,
+        'hint': hint,
+        'raw_sms_body': rawSms,
+        'parsed_amount': parsed?.amount,
+        'parsed_reference': parsed?.reference,
+        'parsed_sender_name': parsed?.senderName,
+        'parsed_sender_phone': parsed?.rawPhone,
+        'parsed_channel': parsed?.channel,
+      });
+      _refreshLogs();
+    } catch (_) {}
+  }
+
   Future<void> _initDashboard() async {
     await _loadMerchantProfile();
     if (Platform.isAndroid) {
       await _initAndroidSmsListeners();
     } else {
-      _addLog('ℹ️ iOS Mode: Use Paste icon to test or verify SMS.');
+      _showToast('iOS Mode: Use Paste icon to test or verify SMS.');
     }
   }
 
@@ -89,9 +136,10 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
         if (mounted) setState(() => _merchantProfile = data);
       }
     } catch (e) {
-      _addLog('⚠️ Profile load warning: $e');
+      _showToast('Profile load warning: $e');
     } finally {
       if (mounted) setState(() => _loadingProfile = false);
+      _refreshLogs();
     }
   }
 
@@ -104,26 +152,15 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
     );
     if (updated != null && mounted) {
       setState(() => _merchantProfile = updated);
-      _addLog('✅ Updated config: Lipa #${updated['lipa_namba']} (${updated['recipient_name']})');
+      _showToast('Updated config: Lipa #${updated['lipa_namba']}');
       if (Platform.isAndroid) _sweepInbox();
     }
-  }
-
-  void _addLog(String msg) {
-    if (!mounted) return;
-    final now = DateTime.now();
-    final time =
-        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}';
-    setState(() {
-      _logs.insert(0, '[$time] $msg');
-      if (_logs.length > 100) _logs.removeLast();
-    });
   }
 
   Future<void> _initAndroidSmsListeners() async {
     final granted = await telephony?.requestPhoneAndSmsPermissions ?? false;
     if (!granted) {
-      _addLog('⚠️ SMS Permissions denied. Grant SMS permissions in Android Settings.');
+      _showToast('SMS Permissions denied. Grant SMS permissions in Android Settings.');
       return;
     }
 
@@ -135,7 +172,7 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
     );
 
     setState(() => _listenerActive = true);
-    _addLog('✅ Listening for "Selcom" & "Selcom Pesa" SMS.');
+    _showToast('✅ Listening for "Selcom" & "Selcom Pesa" SMS.');
 
     await _sweepInbox();
     _cronTimer = Timer.periodic(const Duration(seconds: 15), (_) => _sweepInbox());
@@ -157,7 +194,7 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
       }
       if (mounted) setState(() => _lastSweepAt = DateTime.now());
     } catch (e) {
-      _addLog('Sweep error: $e');
+      _showToast('Sweep error: $e');
     } finally {
       if (mounted) setState(() => _isSyncing = false);
     }
@@ -166,7 +203,7 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
   Future<void> _processSms(String? sender, String? body, {required String source}) async {
     if (_configuredLipa.isEmpty) {
       if (source == 'MANUAL') {
-        _addLog('⚠️ Configure your Lipa Namba in Settings before verifying.');
+        _showToast('Configure your Lipa Namba in Settings before verifying.');
       }
       return;
     }
@@ -174,8 +211,14 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
     final parsed = SelcomPaymentSms.tryParse(sender, body);
     if (parsed == null) {
       if (source == 'MANUAL') {
-        _addLog(
-          '⚠️ Could not parse SMS: Ensure it starts with "Selcom Pay" (with TZS amount & TransID) or matches the single-line Selcom Pesa format.',
+        await _saveLocalLog(
+          source: source,
+          outcome: 'ignored',
+          errorCode: 'PARSE_FAILED',
+          summary: 'Could not parse pasted SMS',
+          message: 'The pasted text did not match the multi-line "Selcom Pay" format (with TZS amount & TransID) or single-line "Selcom Pesa" format.',
+          hint: 'Copy the Sample Test SMS from the Developer Guide without deleting the Selcom Pay, TZS, or TransID lines.',
+          rawSms: body,
         );
       }
       return;
@@ -186,9 +229,17 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
       configuredRecipientName: _configuredRecipient,
     )) {
       if (source == 'MANUAL') {
-        _addLog(
-          '⚠️ Ignored SMS: Merchant# "${parsed.merchantNumber ?? "?"}" vs "$_configuredLipa" | '
-          'Recipient "${parsed.recipientName ?? "?"}" vs "$_configuredRecipient".',
+        await _saveLocalLog(
+          source: source,
+          outcome: 'ignored',
+          errorCode: 'MERCHANT_MISMATCH',
+          summary: 'Ignored SMS: Lipa Namba or Recipient mismatch',
+          message:
+              'SMS Merchant# "${parsed.merchantNumber ?? "?"}" vs configured "$_configuredLipa" | '
+              'Recipient "${parsed.recipientName ?? "?"}" vs configured "$_configuredRecipient".',
+          hint: 'Confirm both Lipa Namba and Line 2 Recipient Name in your SMS match your Merchant Configuration.',
+          rawSms: body,
+          parsed: parsed,
         );
       }
       return;
@@ -214,6 +265,8 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
           '_phone_prefix3': parsed.phonePrefix3,
           '_phone_last4': parsed.phoneLast4,
           '_tx_timestamp': parsed.transactionTime,
+          '_source': source,
+          '_raw_sms': body,
         },
       );
 
@@ -226,42 +279,18 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
         await prefs.setStringList('synced_refs', syncedRefs);
       }
 
-      if (result is Map) {
-        final outcome = result['outcome']?.toString() ?? '';
-        final errorCode = result['error_code']?.toString();
-        final message = result['message']?.toString() ?? '';
-        final hint = result['hint']?.toString();
-        final fixSuffix = (hint != null && hint.isNotEmpty) ? '\n   → Fix: $hint' : '';
-
-        if (outcome == 'verified') {
-          _addLog(
-            '🎉 [$source] VERIFIED & UNLOCKED! TZS ${parsed.amount} • ${parsed.senderName} (${parsed.rawPhone}) • TransID: ${parsed.reference}',
-          );
-        } else if (outcome == 'failed') {
-          _addLog(
-            '❌ [$source] FAILED (${errorCode ?? 'MISMATCH'}): $message$fixSuffix',
-          );
-        } else if (outcome == 'duplicate') {
-          if (source == 'MANUAL') {
-            _addLog('🔁 [$source] DUPLICATE: $message$fixSuffix');
-          }
-        } else {
-          _addLog(
-            '📥 [$source] Synced TZS ${parsed.amount} • ${parsed.senderName} (${parsed.rawPhone}) • TransID: ${parsed.reference}'
-            '${message.isNotEmpty ? '\n   ℹ️ $message' : ''}$fixSuffix',
-          );
-        }
-      } else if (result != null) {
-        _addLog(
-          '🎉 [$source] VERIFIED & UNLOCKED! TZS ${parsed.amount} • ${parsed.senderName} (${parsed.rawPhone}) • TransID: ${parsed.reference}',
-        );
-      } else {
-        _addLog(
-          '📥 [$source] Synced TZS ${parsed.amount} • ${parsed.senderName} (${parsed.rawPhone}) • TransID: ${parsed.reference}',
-        );
-      }
+      _refreshLogs();
     } catch (e) {
-      _addLog('❌ Sync error (${parsed.reference}): $e');
+      await _saveLocalLog(
+        source: source,
+        outcome: 'error',
+        errorCode: 'SYNC_ERROR',
+        summary: 'Sync error (${parsed.reference})',
+        message: e.toString(),
+        hint: 'Check your internet connection and tap Sweep Now to retry.',
+        rawSms: body,
+        parsed: parsed,
+      );
     }
   }
 
@@ -299,20 +328,10 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Row(
+        title: const Row(
           children: [
-            // Container(
-            //   height: 30,
-            //   width: 30,
-            //   decoration: BoxDecoration(
-            //     color: AppTheme.secondary,
-            //     borderRadius: BorderRadius.circular(8),
-            //     border: Border.all(color: AppTheme.border),
-            //   ),
-            //   child: const Icon(Icons.qr_code_scanner_rounded, size: 17, color: AppTheme.steel1),
-            // ),
-            const SizedBox(width: 10),
-            const Text('HakikiPay'),
+            SizedBox(width: 10),
+            Text('HakikiPay'),
           ],
         ),
         actions: [
@@ -338,17 +357,17 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
             onPressed: _openConfigScreen,
           ),
           IconButton(
-         icon: const Icon(Icons.menu_book_rounded, size: 20),
-         tooltip: 'Developer Integration Guide',
-         onPressed: () {
-           Navigator.push(
-             context,
-             MaterialPageRoute(
-               builder: (_) => DeveloperGuideScreen(merchantProfile: _merchantProfile),
-             ),
-           );
-         },
-       ),
+            icon: const Icon(Icons.menu_book_rounded, size: 20),
+            tooltip: 'Developer Integration Guide',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => DeveloperGuideScreen(merchantProfile: _merchantProfile),
+                ),
+              );
+            },
+          ),
           IconButton(
             icon: const Icon(Icons.logout_rounded, size: 20),
             tooltip: 'Sign out',
@@ -462,44 +481,11 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
                 ),
               ),
             ),
-            const SizedBox(height: 16),
-            const Text(
-              'LIVE VERIFICATION LOG',
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 11,
-                letterSpacing: 1.1,
-                color: AppTheme.mutedFg,
-              ),
-            ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 14),
             Expanded(
-              child: Container(
-                decoration: BoxDecoration(
-                  color: AppTheme.card,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppTheme.border),
-                ),
-                child: _logs.isEmpty
-                    ? const Center(
-                        child: Text(
-                          'No Selcom messages processed yet.',
-                          style: TextStyle(color: AppTheme.mutedFg, fontSize: 13),
-                        ),
-                      )
-                    : ListView.separated(
-                        padding: const EdgeInsets.all(14),
-                        itemCount: _logs.length,
-                        separatorBuilder: (_, __) => const Divider(height: 14, color: AppTheme.border),
-                        itemBuilder: (_, idx) => Text(
-                          _logs[idx],
-                          style: const TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 12,
-                            color: AppTheme.foreground,
-                          ),
-                        ),
-                      ),
+              child: VerificationLogsSection(
+                isSuperAdminView: false,
+                refreshTrigger: _logRefreshTick,
               ),
             ),
           ],

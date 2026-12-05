@@ -29,7 +29,7 @@ void backgroundSmsHandler(SmsMessage message) async {
     await dotenv.load(fileName: ".env");
     await Supabase.initialize(
       url: SupabaseConfig.url,
-      anonKey: SupabaseConfig.anonKey,
+      publishableKey: SupabaseConfig.anonKey,
     );
   } catch (_) {}
 
@@ -48,6 +48,8 @@ void backgroundSmsHandler(SmsMessage message) async {
       '_phone_prefix3': parsed.phonePrefix3,
       '_phone_last4': parsed.phoneLast4,
       '_tx_timestamp': parsed.transactionTime,
+      '_source': 'BACKGROUND',
+      '_raw_sms': message.body,
     });
 
     // 2. Only cache the TransID as synced if it wasn't a retryable auth/config failure

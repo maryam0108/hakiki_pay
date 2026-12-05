@@ -39,6 +39,18 @@ class _DeveloperGuideScreenState extends State<DeveloperGuideScreen> {
 
   /// Personalized with the merchant's own Lipa Namba & Account Name,
   /// using a strictly generic placeholder customer phone & name.
+String get _formattedNowForSelcom {
+    final now = DateTime.now();
+    final dd = now.day.toString().padLeft(2, '0');
+    final mm = now.month.toString().padLeft(2, '0');
+    final yyyy = now.year.toString();
+    final hour12 = now.hour % 12 == 0 ? 12 : now.hour % 12;
+    final hh = hour12.toString().padLeft(2, '0');
+    final min = now.minute.toString().padLeft(2, '0');
+    final amPm = now.hour >= 12 ? 'PM' : 'AM';
+    return '$dd/$mm/$yyyy $hh:$min $amPm';
+  }
+
   String get _sampleTestSms => '''Selcom Pay
 $_recipientName
 Merchant# $_lipaNamba
@@ -47,7 +59,7 @@ TransID 503-SAMPLE123456
 Ref 1967000001
 Channel TanQR (M-Pesa)
 Payer SAMPLE CUSTOMER (0700***3456)
-20/11/2026 10:30:00 AM''';
+$_formattedNowForSelcom''';
 
   void _copy(String text, String label) {
     Clipboard.setData(ClipboardData(text: text));

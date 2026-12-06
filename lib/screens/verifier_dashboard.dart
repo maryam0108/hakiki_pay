@@ -30,6 +30,7 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
   bool _isSuperAdmin = false;
   int _logRefreshTick = 0;
   int _currentTab = 0;
+  final GlobalKey<DeveloperGuideScreenState> _guideScreenKey = GlobalKey<DeveloperGuideScreenState>();
 
   Map<String, dynamic>? _merchantProfile;
   bool _loadingProfile = true;
@@ -458,7 +459,7 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
   String _appBarTitle() {
     switch (_currentTab) {
       case 1:
-        return 'Integration Guide';
+        return 'Integration & Testing Guide';
       case 2:
         return 'Merchant Config';
       case 3:
@@ -501,6 +502,7 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
     switch (activeIndex) {
       case 1:
         currentBody = DeveloperGuideScreen(
+          key: _guideScreenKey,
           merchantProfile: _merchantProfile,
           embedded: true,
         );
@@ -533,6 +535,12 @@ class _VerifierDashboardState extends State<VerifierDashboard> {
               onPressed: _showManualPasteDialog,
               icon: const Icon(Icons.paste_rounded, size: 17),
               label: const Text('Test SMS', style: TextStyle(fontSize: 12)),
+            ),
+          if (activeIndex == 1)
+            IconButton(
+              icon: const Icon(Icons.share_rounded, size: 20),
+              tooltip: 'Copy Full Guide to Share',
+              onPressed: () => _guideScreenKey.currentState?.copyFullGuide(),
             ),
           IconButton(
             icon: const Icon(Icons.logout_rounded, size: 20),

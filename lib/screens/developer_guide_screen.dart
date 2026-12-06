@@ -10,12 +10,16 @@ class DeveloperGuideScreen extends StatefulWidget {
   const DeveloperGuideScreen({super.key, this.merchantProfile, this.embedded = false});
 
   @override
-  State<DeveloperGuideScreen> createState() => _DeveloperGuideScreenState();
+  State<DeveloperGuideScreen> createState() => DeveloperGuideScreenState();
 }
 
-class _DeveloperGuideScreenState extends State<DeveloperGuideScreen> {
+class DeveloperGuideScreenState extends State<DeveloperGuideScreen> {
   String _selectedLang = 'JavaScript';
   final List<String> _languages = ['JavaScript', 'cURL', 'Python', 'PHP'];
+
+  void copyFullGuide() {
+    _copy(_buildFullShareableGuide(), 'Integration & Testing Guide');
+  }
 
   String get _rpcBaseUrl {
     final cleanBase = SupabaseConfig.url.replaceAll(RegExp(r'/$'), '');
@@ -619,23 +623,6 @@ $_sampleTestSms
     final content = ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
       children: [
-        if (widget.embedded)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: OutlinedButton.icon(
-                onPressed: () =>
-                    _copy(_buildFullShareableGuide(), 'Integration & Testing Guide'),
-                icon: const Icon(Icons.share_rounded, size: 16),
-                label: const Text(
-                  'Copy Full Guide',
-                  style: TextStyle(fontSize: 12),
-                ),
-              ),
-            ),
-          ),
-
         if (!_hasProfile)
           Container(
             margin: const EdgeInsets.only(bottom: 12),
